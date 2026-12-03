@@ -1,0 +1,1880 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="월급날 가계부" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <title>월급날 초간단 가계부</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Inter", sans-serif;
+      background-color: #f3f5f8;
+      color: #191f28;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .custom-check {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 22px;
+      height: 22px;
+      border: 2px solid #cbd5e1;
+      border-radius: 6px;
+      background-color: #fff;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+    .custom-check:checked {
+      background-color: #2563eb;
+      border-color: #2563eb;
+    }
+    .custom-check:checked::after {
+      content: "";
+      width: 6px;
+      height: 11px;
+      border: solid #ffffff;
+      border-width: 0 2.2px 2.2px 0;
+      transform: rotate(42deg) translate(-1px, -1px);
+    }
+    .custom-check:focus-visible {
+      outline: 2px solid #93c5fd;
+      outline-offset: 2px;
+    }
+    input[type="text"].amount-input:focus {
+      background-color: #eff6ff;
+      border-color: #3b82f6;
+    }
+    .toast-enter {
+      animation: toastSlideUp 0.22s ease-out forwards;
+    }
+    @keyframes toastSlideUp {
+      from { opacity: 0; transform: translate(-50%, 14px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+  <div class="max-w-xl mx-auto px-4 pt-4">
+    <!-- Header: Month Switcher & Actions -->
+    <header class="flex items-center justify-between mb-3">
+      <div class="flex items-center gap-1.5">
+        <button id="prevMonthBtn" type="button" aria-label="이전 달" class="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 active:scale-95 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+        </button>
+        <h1 id="monthLabel" class="text-lg font-bold tracking-tight px-2 tabular-nums text-slate-900">2026년 12월</h1>
+        <button id="nextMonthBtn" type="button" aria-label="다음 달" class="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 active:scale-95 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="copyPrevBtn" type="button" class="px-2.5 h-9 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:scale-95 transition">
+          지난달 복사
+        </button>
+        <button id="openBackupBtn" type="button" aria-label="Google Drive 동기화 및 백업" class="px-2.5 h-9 rounded-xl bg-white border border-slate-200 flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:scale-95 transition">
+          <span id="driveStatusDot" class="w-2 h-2 rounded-full bg-slate-300 flex-shrink-0"></span>
+          <span>Drive</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Primary Tab Switcher: Ledger / Savings Withdrawals / History Chart -->
+    <nav class="grid grid-cols-3 gap-1 bg-slate-200/75 p-1 rounded-2xl mb-4" aria-label="화면 전환">
+      <button id="tabLedgerBtn" type="button" class="py-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm transition">
+        월별 정산
+      </button>
+      <button id="tabSavingsBtn" type="button" class="py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition">
+        저축 출금
+      </button>
+      <button id="tabHistoryBtn" type="button" class="py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition">
+        수입·지출 이력
+      </button>
+    </nav>
+
+    <!-- TAB 1: Monthly Ledger View -->
+    <div id="ledgerView">
+      <!-- Summary Card: Income / Expense / Remaining Savings -->
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 mb-4">
+        <div class="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
+          <div>
+            <span class="text-xs font-semibold text-slate-500 block mb-0.5">이번 달 수입 (월급)</span>
+            <span class="text-[11px] text-slate-400">금액을 눌러 바로 수정</span>
+          </div>
+          <div class="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:border-blue-500 focus-within:bg-blue-50/40 transition">
+            <input
+              id="incomeInput"
+              type="text"
+              inputmode="numeric"
+              aria-label="이번 달 수입"
+              class="w-32 sm:w-36 text-right text-lg font-bold text-slate-900 bg-transparent outline-none tabular-nums"
+              value="2,919,858"
+            />
+            <span class="text-sm font-semibold text-slate-500">원</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 pt-4">
+          <div class="bg-slate-50 rounded-xl p-3.5">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-semibold text-slate-500">선택된 지출</span>
+              <span id="checkedCountBadge" class="text-[11px] font-semibold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-md tabular-nums">0/0</span>
+            </div>
+            <p id="totalExpenseDisplay" class="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">0원</p>
+          </div>
+
+          <div id="balanceBox" class="bg-emerald-50/80 rounded-xl p-3.5 transition-colors">
+            <div class="flex items-center justify-between mb-1">
+              <span id="balanceLabel" class="text-xs font-semibold text-emerald-700">남은 잔액 (저축)</span>
+            </div>
+            <p id="balanceDisplay" class="text-lg sm:text-xl font-bold text-emerald-700 tabular-nums">0원</p>
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <span class="text-slate-500 font-medium">수입 대비 지출 비율</span>
+            <span id="ratioText" class="font-bold text-slate-700 tabular-nums">0.0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+            <div id="ratioBar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Controls Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="inline-flex bg-slate-200/70 p-1 rounded-xl">
+          <button id="viewGroupedBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition">계좌별 보기</button>
+          <button id="viewFlatBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">전체 목록</button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button id="toggleAllBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:scale-95 transition">
+            전체 해제
+          </button>
+          <button id="openAddModalBtn" type="button" class="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 active:scale-95 transition flex items-center gap-1 shadow-sm">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            항목 추가
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between px-3.5 py-1.5 text-[11px] font-semibold text-slate-400">
+        <span>선택 · 고정지출명</span>
+        <span>금액 · 수정 · 삭제</span>
+      </div>
+
+      <main id="expenseListContainer" class="space-y-3"></main>
+    </div>
+
+    <!-- TAB 2: Savings Withdrawal Management View -->
+    <section id="savingsView" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5">
+        <div class="flex items-start justify-between gap-2 pb-4 border-b border-slate-100">
+          <div>
+            <span class="text-xs font-semibold text-slate-500 block mb-1">현재 남은 저축 잔액</span>
+            <p id="savingsRemainingDisplay" class="text-2xl sm:text-3xl font-extrabold text-emerald-600 tabular-nums tracking-tight">0원</p>
+          </div>
+          <span id="savingsUsageRateBadge" class="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg tabular-nums">사용률 0.0%</span>
+        </div>
+
+        <div class="pt-3.5 space-y-2.5 text-sm">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="text-xs font-semibold text-slate-600">기존 저축액 (시작 잔액)</span>
+              <span class="block text-[10px] text-slate-400">이미 모아둔 돈이 있다면 입력</span>
+            </div>
+            <div class="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus-within:border-blue-500 focus-within:bg-blue-50/40 transition">
+              <input
+                id="baseSavingsInput"
+                type="text"
+                inputmode="numeric"
+                aria-label="기존 저축액"
+                class="w-28 text-right text-sm font-bold text-slate-900 bg-transparent outline-none tabular-nums"
+                value="0"
+              />
+              <span class="text-xs font-semibold text-slate-500">원</span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-600">월급날 누적 저축 <span id="savingsMonthsCount" class="text-slate-400 font-normal">(1개월)</span></span>
+            <span id="accumulatedMonthlySavingsDisplay" class="text-sm font-bold text-slate-800 tabular-nums">+0원</span>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-600">저축에서 빼서 쓴 총액</span>
+            <span id="totalWithdrawnDisplay" class="text-sm font-bold text-rose-600 tabular-nums">-0원</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4">
+        <h2 class="text-sm font-bold text-slate-900 mb-3">저축 사용 기록 남기기</h2>
+        <form id="withdrawalForm" class="space-y-2.5">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="withdrawDateInput" class="block text-[11px] font-semibold text-slate-500 mb-1">사용 날짜</label>
+              <input id="withdrawDateInput" type="date" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 focus:border-blue-500 outline-none bg-slate-50/50" />
+            </div>
+            <div>
+              <label for="withdrawAmountInput" class="block text-[11px] font-semibold text-slate-500 mb-1">사용 금액 (원)</label>
+              <input id="withdrawAmountInput" type="text" inputmode="numeric" placeholder="예: 150,000" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm text-right font-bold text-slate-900 tabular-nums focus:border-blue-500 outline-none bg-slate-50/50" />
+            </div>
+          </div>
+          <div>
+            <label for="withdrawDescInput" class="block text-[11px] font-semibold text-slate-500 mb-1">사용 내용</label>
+            <input id="withdrawDescInput" type="text" placeholder="예: 친구 결혼식 축의금, 치과 치료, 여행 경비" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm text-slate-800 focus:border-blue-500 outline-none bg-slate-50/50" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-rose-600 text-white text-xs sm:text-sm font-bold hover:bg-rose-700 active:scale-[0.99] transition shadow-sm">
+            저축 출금 기록 추가
+          </button>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div class="px-4 py-3 bg-slate-50/90 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h3 class="text-xs font-bold text-slate-700">저축 출금 내역</h3>
+            <span id="withdrawalFilterTotal" class="text-[11px] font-bold text-rose-600 tabular-nums">0건 · 0원</span>
+          </div>
+          <div class="inline-flex bg-slate-200/70 p-0.5 rounded-lg">
+            <button id="filterWithdrawAllBtn" type="button" class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white text-slate-900 shadow-sm transition">전체</button>
+            <button id="filterWithdrawMonthBtn" type="button" class="px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition">이번 달</button>
+          </div>
+        </div>
+        <div id="withdrawalListContainer" class="divide-y divide-slate-100"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Income & Expense History Chart View -->
+    <section id="historyView" class="hidden space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div class="inline-flex bg-slate-200/70 p-1 rounded-xl">
+          <button type="button" data-range="6" class="history-range-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition">최근 6개월</button>
+          <button type="button" data-range="12" class="history-range-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">최근 12개월</button>
+          <button type="button" data-range="all" class="history-range-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">전체</button>
+        </div>
+        <button id="addPrevMonthHistoryBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-blue-600 hover:bg-blue-50 active:scale-95 transition">
+          + 이전 달 기록
+        </button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2.5">
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-sm">
+          <span class="text-[11px] font-semibold text-slate-400 block mb-1">평균 수입</span>
+          <p id="avgIncomeDisplay" class="text-sm sm:text-base font-bold text-slate-900 tabular-nums">0원</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-sm">
+          <span class="text-[11px] font-semibold text-slate-400 block mb-1">평균 지출</span>
+          <p id="avgExpenseDisplay" class="text-sm sm:text-base font-bold text-blue-600 tabular-nums">0원</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-sm">
+          <span class="text-[11px] font-semibold text-slate-400 block mb-1">누적 저축</span>
+          <p id="totalSavingsDisplay" class="text-sm sm:text-base font-bold text-emerald-600 tabular-nums">0원</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold text-slate-900">월별 수입 · 지출 · 잔액 추이</h2>
+          <span id="historyCountLabel" class="text-[11px] font-semibold text-slate-400 tabular-nums">1개월 기록</span>
+        </div>
+        <div class="relative h-64 sm:h-72">
+          <canvas id="historyChart"></canvas>
+        </div>
+        <p id="historySingleMonthHint" class="hidden mt-3 text-[11px] text-slate-400 text-center">
+          다른 달로 이동해 정산하거나 '이전 달 기록'을 추가하면 월별 변화가 그래프로 이어집니다.
+        </p>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div class="px-4 py-3 bg-slate-50/90 border-b border-slate-100 flex items-center justify-between">
+          <h3 class="text-xs font-bold text-slate-700">월별 상세 이력</h3>
+          <span class="text-[11px] text-slate-400">눌러서 해당 월 이동</span>
+        </div>
+        <div id="historyListContainer" class="divide-y divide-slate-100"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Add / Edit Fixed Expense Item Modal -->
+  <div id="addModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 id="itemModalTitle" class="text-base font-bold text-slate-900">고정지출 항목 추가</h2>
+        <button id="closeAddModalBtn" type="button" aria-label="닫기" class="text-slate-400 hover:text-slate-600 p-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="addItemForm" class="space-y-3">
+        <div>
+          <label for="newAccountInput" class="block text-xs font-semibold text-slate-600 mb-1">계좌 / 분류</label>
+          <input id="newAccountInput" list="accountSuggestions" type="text" placeholder="예: 국민은행(나라사랑), 카카오뱅크" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-blue-500 outline-none" />
+          <datalist id="accountSuggestions"></datalist>
+        </div>
+        <div>
+          <label for="newNameInput" class="block text-xs font-semibold text-slate-600 mb-1">고정지출명</label>
+          <input id="newNameInput" type="text" placeholder="예: 통신비, 넷플릭스, 회비" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-blue-500 outline-none" />
+        </div>
+        <div>
+          <label for="newAmountInput" class="block text-xs font-semibold text-slate-600 mb-1">금액 (원)</label>
+          <input id="newAmountInput" type="text" inputmode="numeric" placeholder="예: 50,000" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-right font-semibold tabular-nums focus:border-blue-500 outline-none" />
+        </div>
+        <div>
+          <label for="newNoteInput" class="block text-xs font-semibold text-slate-600 mb-1">메모 (선택)</label>
+          <input id="newNoteInput" type="text" placeholder="예: 현대카드 · 국민카드" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-blue-500 outline-none" />
+        </div>
+
+        <div class="flex gap-2 pt-2">
+          <button id="cancelAddBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold hover:bg-slate-200 transition">취소</button>
+          <button id="itemModalSubmitBtn" type="submit" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition">추가하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Savings Withdrawal Modal -->
+  <div id="editWithdrawModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base font-bold text-slate-900">저축 출금 내역 수정</h2>
+        <button id="closeEditWithdrawModalBtn" type="button" aria-label="닫기" class="text-slate-400 hover:text-slate-600 p-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="editWithdrawForm" class="space-y-3">
+        <div>
+          <label for="editWithdrawDateInput" class="block text-xs font-semibold text-slate-600 mb-1">사용 날짜</label>
+          <input id="editWithdrawDateInput" type="date" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-blue-500 outline-none" />
+        </div>
+        <div>
+          <label for="editWithdrawDescInput" class="block text-xs font-semibold text-slate-600 mb-1">사용 내용</label>
+          <input id="editWithdrawDescInput" type="text" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-blue-500 outline-none" />
+        </div>
+        <div>
+          <label for="editWithdrawAmountInput" class="block text-xs font-semibold text-slate-600 mb-1">금액 (원)</label>
+          <input id="editWithdrawAmountInput" type="text" inputmode="numeric" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-right font-semibold tabular-nums focus:border-blue-500 outline-none" />
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button id="cancelEditWithdrawBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold hover:bg-slate-200 transition">취소</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition">저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Google Apps Script Drive Sync & Local Backup Modal -->
+  <div id="backupModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4 overflow-y-auto">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl p-5 my-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold text-slate-900">Google Drive 동기화 (Apps Script)</h2>
+        <button id="closeBackupModalBtn" type="button" aria-label="닫기" class="text-slate-400 hover:text-slate-600 p-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Apps Script Sync Box -->
+      <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 mb-3.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-800">Apps Script 웹 앱 연동</span>
+          <span id="driveConnBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">미연결</span>
+        </div>
+
+        <p id="driveSyncStatusText" class="text-[11px] text-slate-500 leading-relaxed">
+          Apps Script 웹 앱 URL과 비밀 키를 입력하면 내 Google Drive(<code class="font-mono text-slate-700">payday_budget_data.json</code>)에 자동 저장됩니다.
+        </p>
+
+        <div>
+          <label for="scriptUrlInput" class="block text-[11px] font-semibold text-slate-600 mb-1">Apps Script 웹 앱 URL</label>
+          <input
+            id="scriptUrlInput"
+            type="url"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:border-blue-500 outline-none"
+          />
+        </div>
+
+        <div>
+          <label for="scriptPinInput" class="block text-[11px] font-semibold text-slate-600 mb-1">비밀 키 (PIN)</label>
+          <input
+            id="scriptPinInput"
+            type="password"
+            placeholder="Code.gs에 설정한 비밀 키 입력"
+            class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:border-blue-500 outline-none"
+          />
+        </div>
+
+        <!-- Disconnected Controls -->
+        <div id="driveSignedOutBox">
+          <button id="scriptConnectBtn" type="button" class="w-full py-2.5 px-3 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 active:scale-[0.99] transition shadow-sm">
+            연결하고 드라이브 동기화 시작
+          </button>
+        </div>
+
+        <!-- Connected Controls -->
+        <div id="driveSignedInBox" class="hidden space-y-2">
+          <div class="grid grid-cols-2 gap-2">
+            <button id="driveSaveNowBtn" type="button" class="py-2 px-3 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 transition">
+              드라이브에 저장
+            </button>
+            <button id="driveLoadNowBtn" type="button" class="py-2 px-3 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-100 transition">
+              드라이브에서 불러오기
+            </button>
+          </div>
+          <div class="flex items-center justify-between pt-1">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="driveAutoSyncCheckbox" type="checkbox" class="custom-check !w-4 !h-4" checked />
+              <span class="text-[11px] font-semibold text-slate-600">변경 시 자동 저장</span>
+            </label>
+            <button id="scriptDisconnectBtn" type="button" class="text-[11px] font-semibold text-rose-500 hover:underline">
+              연결 해제
+            </button>
+          </div>
+        </div>
+
+        <details class="text-[11px] text-slate-500 pt-1.5 border-t border-slate-200/70">
+          <summary class="cursor-pointer font-semibold text-slate-600 hover:text-slate-900">Apps Script 3분 설정 방법 & 코드 복사</summary>
+          <ol class="list-decimal pl-4 mt-1.5 space-y-1 leading-relaxed">
+            <li>Google Drive에서 <strong>새로 만들기 → 더보기 → Google Apps Script</strong> 열기</li>
+            <li>아래 버튼으로 <code>Code.gs</code> 코드를 복사해 붙여넣고 <code>SECRET_PIN</code>을 원하는 비밀번호로 변경</li>
+            <li>우측 상단 <strong>배포 → 새 배포 → 웹 앱</strong> 선택 (실행 주체: <strong>나</strong>, 액세스 권한: <strong>모든 사용자</strong>)</li>
+            <li>생성된 웹 앱 URL을 위 칸에 붙여넣고 연결 클릭</li>
+          </ol>
+          <button id="copyAppsScriptBtn" type="button" class="mt-2 w-full py-1.5 px-3 rounded-lg bg-slate-200/80 text-slate-700 text-[11px] font-bold hover:bg-slate-200 transition">
+            Code.gs 코드 복사하기
+          </button>
+        </details>
+      </div>
+
+      <!-- Local JSON Backup & Reset -->
+      <div class="space-y-2">
+        <button id="exportJsonBtn" type="button" class="w-full py-2.5 px-3.5 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100 transition text-left flex items-center justify-between">
+          <span>백업 파일 내보내기 (JSON)</span>
+          <span class="text-[11px] opacity-75">다운로드</span>
+        </button>
+
+        <label class="w-full py-2.5 px-3.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 transition flex items-center justify-between cursor-pointer">
+          <span>백업 파일 불러오기 (JSON)</span>
+          <span class="text-[11px] opacity-75">파일 선택</span>
+          <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+        </label>
+
+        <div class="pt-1.5 border-t border-slate-100">
+          <button id="resetMonthBtn" type="button" class="w-full py-2.5 px-3.5 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold hover:bg-rose-100 transition text-left flex items-center justify-between">
+            <span>이번 달 기본 목록으로 초기화</span>
+            <span class="text-[11px] opacity-75">되돌리기</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg whitespace-nowrap"></div>
+
+  <script>
+    (function () {
+      // GitHub에 올릴 때 본인 Apps Script 웹 앱 URL과 PIN을 아래에 미리 넣어두면 기기마다 입력하지 않아도 됩니다.
+      const PRESET_APPS_SCRIPT_URL = '';
+      const PRESET_APPS_SCRIPT_PIN = '';
+
+      const STORAGE_KEY = 'simple_payday_ledger_v1';
+      const SYNC_CONFIG_KEY = 'simple_payday_apps_script_config_v1';
+
+      const APPS_SCRIPT_TEMPLATE = `const FILE_NAME = 'payday_budget_data.json';
+const SECRET_PIN = '1234'; // 본인이 사용할 비밀번호로 변경하세요
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function getOrFindFile() {
+  const files = DriveApp.getFilesByName(FILE_NAME);
+  return files.hasNext() ? files.next() : null;
+}
+
+function doGet(e) {
+  const pin = (e && e.parameter && e.parameter.pin) ? String(e.parameter.pin) : '';
+  if (pin !== SECRET_PIN) {
+    return jsonOut({ ok: false, error: '비밀 키(PIN)가 일치하지 않습니다.' });
+  }
+  const file = getOrFindFile();
+  if (!file) {
+    return jsonOut({ ok: true, empty: true, data: null });
+  }
+  const content = file.getBlob().getDataAsString('UTF-8');
+  return jsonOut({ ok: true, empty: false, data: JSON.parse(content) });
+}
+
+function doPost(e) {
+  try {
+    const body = JSON.parse(e.postData.contents);
+    if (String(body.pin || '') !== SECRET_PIN) {
+      return jsonOut({ ok: false, error: '비밀 키(PIN)가 일치하지 않습니다.' });
+    }
+    const payloadStr = JSON.stringify(body.data, null, 2);
+    const file = getOrFindFile();
+    if (file) {
+      file.setContent(payloadStr);
+    } else {
+      DriveApp.createFile(FILE_NAME, payloadStr, MimeType.PLAIN_TEXT);
+    }
+    return jsonOut({ ok: true, savedAt: new Date().toISOString() });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err) });
+  }
+}`;
+
+      const DEFAULT_INCOME = 2919858;
+      const DEFAULT_ITEMS = [
+        { id: 'kb1-1', account: '국민은행(나라사랑)', name: '주택청약', amount: 100000, checked: true, note: '' },
+        { id: 'kb1-2', account: '국민은행(나라사랑)', name: '도약계좌', amount: 700000, checked: true, note: '' },
+        { id: 'kb1-3', account: '국민은행(나라사랑)', name: '동양종신보험', amount: 99572, checked: true, note: '' },
+        { id: 'kb1-4', account: '국민은행(나라사랑)', name: '대출', amount: 0, checked: false, note: '금액 입력 시 자동 선택' },
+        { id: 'kb2-1', account: '국민은행(노리카드)', name: '신용카드', amount: 300000, checked: true, note: '현대카드 · 국민카드 · 삼성카드' },
+        { id: 'kbank-1', account: '케이뱅크 (보험료)', name: '무)행복종신보험', amount: 116600, checked: true, note: '' },
+        { id: 'kbank-2', account: '케이뱅크 (보험료)', name: '무)New종합건강일당백', amount: 131993, checked: true, note: '' },
+        { id: 'kbank-3', account: '케이뱅크 (보험료)', name: '무)삼성급여실손의료비보장', amount: 14083, checked: true, note: '' },
+        { id: 'mirae-1', account: '미래에셋', name: '개인연금', amount: 200000, checked: true, note: '' },
+        { id: 'kakao-1', account: '카카오뱅크', name: '서래', amount: 50000, checked: true, note: '' },
+        { id: 'kakao-2', account: '카카오뱅크', name: '안동대', amount: 5000, checked: true, note: '' },
+        { id: 'kakao-3', account: '카카오뱅크', name: '석호', amount: 100000, checked: true, note: '' },
+        { id: 'kakao-4', account: '카카오뱅크', name: '승채', amount: 100000, checked: true, note: '' },
+        { id: 'woori-1', account: '우리은행', name: '생활비', amount: 400000, checked: true, note: '' },
+        { id: 'woori-2', account: '우리은행', name: '관리비', amount: 0, checked: false, note: '금액 입력 시 자동 선택' },
+        { id: 'toss-1', account: '토스증권', name: '토스증권', amount: 50000, checked: true, note: '' }
+      ];
+
+      function cloneDefaultMonth() {
+        return {
+          income: DEFAULT_INCOME,
+          items: DEFAULT_ITEMS.map(item => ({ ...item }))
+        };
+      }
+
+      function getTodayDateString() {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      }
+
+      function getCurrentMonthKey() {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      }
+
+      function shiftMonthKey(monthKey, delta) {
+        const [yStr, mStr] = monthKey.split('-');
+        const date = new Date(Number(yStr), Number(mStr) - 1 + delta, 1);
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      }
+
+      function formatMonthLabel(monthKey) {
+        const [y, m] = monthKey.split('-');
+        return `${y}년 ${Number(m)}월`;
+      }
+
+      function formatShortMonth(monthKey) {
+        const [y, m] = monthKey.split('-');
+        return `${String(y).slice(2)}.${m}`;
+      }
+
+      function formatNumber(num) {
+        return (Number(num) || 0).toLocaleString('ko-KR');
+      }
+
+      function formatCompactWon(num) {
+        const abs = Math.abs(num);
+        const sign = num < 0 ? '-' : '';
+        if (abs >= 10000) {
+          const man = abs / 10000;
+          return `${sign}${man % 1 === 0 ? man.toFixed(0) : man.toFixed(1)}만`;
+        }
+        return `${sign}${formatNumber(abs)}`;
+      }
+
+      function parseNumber(str) {
+        const cleaned = String(str || '').replace(/[^0-9]/g, '');
+        return cleaned ? parseInt(cleaned, 10) : 0;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatTimeNow() {
+        const d = new Date();
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+      }
+
+      // App State
+      let state = {
+        currentMonth: getCurrentMonthKey(),
+        activeTab: 'ledger',
+        viewMode: 'grouped',
+        historyRange: '6',
+        withdrawalFilter: 'all',
+        editingItemId: null,
+        editingWithdrawalId: null,
+        months: {},
+        savings: {
+          baseAmount: 0,
+          withdrawals: []
+        }
+      };
+
+      // Apps Script Sync State
+      let syncState = {
+        scriptUrl: PRESET_APPS_SCRIPT_URL,
+        pin: PRESET_APPS_SCRIPT_PIN,
+        connected: Boolean(PRESET_APPS_SCRIPT_URL),
+        autoSync: true,
+        isSyncing: false,
+        lastSyncTime: null
+      };
+
+      let autoSyncTimer = null;
+      let historyChartInstance = null;
+
+      function loadState() {
+        try {
+          const rawConfig = localStorage.getItem(SYNC_CONFIG_KEY);
+          if (rawConfig) {
+            const cfg = JSON.parse(rawConfig);
+            if (cfg && typeof cfg === 'object') {
+              if (!PRESET_APPS_SCRIPT_URL && cfg.scriptUrl) syncState.scriptUrl = cfg.scriptUrl;
+              if (!PRESET_APPS_SCRIPT_PIN && cfg.pin) syncState.pin = cfg.pin;
+              if (typeof cfg.autoSync === 'boolean') syncState.autoSync = cfg.autoSync;
+              syncState.connected = Boolean(syncState.scriptUrl && cfg.connected !== false);
+            }
+          }
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              if (parsed.months && typeof parsed.months === 'object') {
+                state.months = parsed.months;
+              }
+              if (parsed.viewMode === 'flat' || parsed.viewMode === 'grouped') {
+                state.viewMode = parsed.viewMode;
+              }
+              if (parsed.savings && typeof parsed.savings === 'object') {
+                state.savings.baseAmount = Number(parsed.savings.baseAmount) || 0;
+                state.savings.withdrawals = Array.isArray(parsed.savings.withdrawals)
+                  ? parsed.savings.withdrawals
+                  : [];
+              }
+            }
+          }
+        } catch (e) {
+          // Ignore storage errors
+        }
+        if (!state.months[state.currentMonth]) {
+          state.months[state.currentMonth] = cloneDefaultMonth();
+        }
+      }
+
+      function saveSyncConfig() {
+        try {
+          localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify({
+            scriptUrl: syncState.scriptUrl,
+            pin: syncState.pin,
+            connected: syncState.connected,
+            autoSync: syncState.autoSync
+          }));
+        } catch (e) {}
+      }
+
+      function getSerializablePayload() {
+        return {
+          updatedAt: new Date().toISOString(),
+          viewMode: state.viewMode,
+          months: state.months,
+          savings: state.savings
+        };
+      }
+
+      function saveState(skipAutoSync) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(getSerializablePayload()));
+        } catch (e) {}
+        if (!skipAutoSync && syncState.connected && syncState.scriptUrl && syncState.autoSync) {
+          scheduleAppsScriptAutoSync();
+        }
+      }
+
+      function getMonthData(monthKey) {
+        const key = monthKey || state.currentMonth;
+        if (!state.months[key]) {
+          state.months[key] = cloneDefaultMonth();
+        }
+        return state.months[key];
+      }
+
+      function computeMonthStats(monthData) {
+        const income = Number(monthData.income) || 0;
+        const items = Array.isArray(monthData.items) ? monthData.items : [];
+        const checkedItems = items.filter(i => i.checked);
+        const totalExpense = checkedItems.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+        const balance = income - totalExpense;
+        const ratio = income > 0 ? (totalExpense / income) * 100 : 0;
+        return { income, totalExpense, balance, ratio, checkedCount: checkedItems.length, totalCount: items.length };
+      }
+
+      // DOM Elements
+      const monthLabelEl = document.getElementById('monthLabel');
+      const prevMonthBtn = document.getElementById('prevMonthBtn');
+      const nextMonthBtn = document.getElementById('nextMonthBtn');
+      const copyPrevBtn = document.getElementById('copyPrevBtn');
+      const openBackupBtn = document.getElementById('openBackupBtn');
+      const driveStatusDot = document.getElementById('driveStatusDot');
+
+      const tabLedgerBtn = document.getElementById('tabLedgerBtn');
+      const tabSavingsBtn = document.getElementById('tabSavingsBtn');
+      const tabHistoryBtn = document.getElementById('tabHistoryBtn');
+      const ledgerView = document.getElementById('ledgerView');
+      const savingsView = document.getElementById('savingsView');
+      const historyView = document.getElementById('historyView');
+
+      const incomeInput = document.getElementById('incomeInput');
+      const totalExpenseDisplay = document.getElementById('totalExpenseDisplay');
+      const checkedCountBadge = document.getElementById('checkedCountBadge');
+      const balanceBox = document.getElementById('balanceBox');
+      const balanceLabel = document.getElementById('balanceLabel');
+      const balanceDisplay = document.getElementById('balanceDisplay');
+      const ratioText = document.getElementById('ratioText');
+      const ratioBar = document.getElementById('ratioBar');
+      const viewGroupedBtn = document.getElementById('viewGroupedBtn');
+      const viewFlatBtn = document.getElementById('viewFlatBtn');
+      const toggleAllBtn = document.getElementById('toggleAllBtn');
+      const openAddModalBtn = document.getElementById('openAddModalBtn');
+      const expenseListContainer = document.getElementById('expenseListContainer');
+
+      // Savings DOM
+      const savingsRemainingDisplay = document.getElementById('savingsRemainingDisplay');
+      const savingsUsageRateBadge = document.getElementById('savingsUsageRateBadge');
+      const baseSavingsInput = document.getElementById('baseSavingsInput');
+      const savingsMonthsCount = document.getElementById('savingsMonthsCount');
+      const accumulatedMonthlySavingsDisplay = document.getElementById('accumulatedMonthlySavingsDisplay');
+      const totalWithdrawnDisplay = document.getElementById('totalWithdrawnDisplay');
+      const withdrawalForm = document.getElementById('withdrawalForm');
+      const withdrawDateInput = document.getElementById('withdrawDateInput');
+      const withdrawAmountInput = document.getElementById('withdrawAmountInput');
+      const withdrawDescInput = document.getElementById('withdrawDescInput');
+      const withdrawalFilterTotal = document.getElementById('withdrawalFilterTotal');
+      const filterWithdrawAllBtn = document.getElementById('filterWithdrawAllBtn');
+      const filterWithdrawMonthBtn = document.getElementById('filterWithdrawMonthBtn');
+      const withdrawalListContainer = document.getElementById('withdrawalListContainer');
+
+      // Edit Withdrawal Modal DOM
+      const editWithdrawModal = document.getElementById('editWithdrawModal');
+      const closeEditWithdrawModalBtn = document.getElementById('closeEditWithdrawModalBtn');
+      const cancelEditWithdrawBtn = document.getElementById('cancelEditWithdrawBtn');
+      const editWithdrawForm = document.getElementById('editWithdrawForm');
+      const editWithdrawDateInput = document.getElementById('editWithdrawDateInput');
+      const editWithdrawDescInput = document.getElementById('editWithdrawDescInput');
+      const editWithdrawAmountInput = document.getElementById('editWithdrawAmountInput');
+
+      // History DOM
+      const rangeButtons = document.querySelectorAll('.history-range-btn');
+      const addPrevMonthHistoryBtn = document.getElementById('addPrevMonthHistoryBtn');
+      const avgIncomeDisplay = document.getElementById('avgIncomeDisplay');
+      const avgExpenseDisplay = document.getElementById('avgExpenseDisplay');
+      const totalSavingsDisplay = document.getElementById('totalSavingsDisplay');
+      const historyCountLabel = document.getElementById('historyCountLabel');
+      const historySingleMonthHint = document.getElementById('historySingleMonthHint');
+      const historyChartCanvas = document.getElementById('historyChart');
+      const historyListContainer = document.getElementById('historyListContainer');
+
+      // Add/Edit Item Modal DOM
+      const addModal = document.getElementById('addModal');
+      const itemModalTitle = document.getElementById('itemModalTitle');
+      const itemModalSubmitBtn = document.getElementById('itemModalSubmitBtn');
+      const closeAddModalBtn = document.getElementById('closeAddModalBtn');
+      const cancelAddBtn = document.getElementById('cancelAddBtn');
+      const addItemForm = document.getElementById('addItemForm');
+      const newAccountInput = document.getElementById('newAccountInput');
+      const accountSuggestions = document.getElementById('accountSuggestions');
+      const newNameInput = document.getElementById('newNameInput');
+      const newAmountInput = document.getElementById('newAmountInput');
+      const newNoteInput = document.getElementById('newNoteInput');
+
+      // Backup & Apps Script Sync Modal DOM
+      const backupModal = document.getElementById('backupModal');
+      const closeBackupModalBtn = document.getElementById('closeBackupModalBtn');
+      const driveConnBadge = document.getElementById('driveConnBadge');
+      const driveSyncStatusText = document.getElementById('driveSyncStatusText');
+      const scriptUrlInput = document.getElementById('scriptUrlInput');
+      const scriptPinInput = document.getElementById('scriptPinInput');
+      const driveSignedOutBox = document.getElementById('driveSignedOutBox');
+      const driveSignedInBox = document.getElementById('driveSignedInBox');
+      const scriptConnectBtn = document.getElementById('scriptConnectBtn');
+      const driveSaveNowBtn = document.getElementById('driveSaveNowBtn');
+      const driveLoadNowBtn = document.getElementById('driveLoadNowBtn');
+      const driveAutoSyncCheckbox = document.getElementById('driveAutoSyncCheckbox');
+      const scriptDisconnectBtn = document.getElementById('scriptDisconnectBtn');
+      const copyAppsScriptBtn = document.getElementById('copyAppsScriptBtn');
+      const exportJsonBtn = document.getElementById('exportJsonBtn');
+      const importJsonInput = document.getElementById('importJsonInput');
+      const resetMonthBtn = document.getElementById('resetMonthBtn');
+
+      const toastEl = document.getElementById('toast');
+      let toastTimer = null;
+
+      function showToast(msg) {
+        if (toastTimer) clearTimeout(toastTimer);
+        toastEl.textContent = msg;
+        toastEl.classList.remove('hidden', 'toast-enter');
+        void toastEl.offsetWidth;
+        toastEl.classList.add('toast-enter');
+        toastTimer = setTimeout(() => {
+          toastEl.classList.add('hidden');
+        }, 2500);
+      }
+
+      // ================= Apps Script Drive Sync Logic =================
+      function updateDriveUI() {
+        scriptUrlInput.value = syncState.scriptUrl || '';
+        scriptPinInput.value = syncState.pin || '';
+        driveAutoSyncCheckbox.checked = syncState.autoSync;
+
+        if (syncState.connected && syncState.scriptUrl) {
+          driveStatusDot.className = syncState.isSyncing
+            ? 'w-2 h-2 rounded-full bg-amber-400 animate-pulse flex-shrink-0'
+            : 'w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0';
+          driveConnBadge.textContent = syncState.isSyncing ? '동기화 중...' : '연결됨';
+          driveConnBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+          driveSignedOutBox.classList.add('hidden');
+          driveSignedInBox.classList.remove('hidden');
+          driveSyncStatusText.textContent = syncState.lastSyncTime
+            ? `Apps Script 연결됨 · 마지막 동기화 ${syncState.lastSyncTime}`
+            : 'Apps Script가 연결되었습니다. 변경 사항이 Google Drive에 저장됩니다.';
+        } else {
+          driveStatusDot.className = 'w-2 h-2 rounded-full bg-slate-300 flex-shrink-0';
+          driveConnBadge.textContent = '미연결';
+          driveConnBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600';
+          driveSignedOutBox.classList.remove('hidden');
+          driveSignedInBox.classList.add('hidden');
+          driveSyncStatusText.innerHTML = 'Apps Script 웹 앱 URL과 비밀 키를 입력하면 내 Google Drive(<code class="font-mono text-slate-700">payday_budget_data.json</code>)에 자동 저장됩니다.';
+        }
+      }
+
+      async function saveToAppsScript(silent) {
+        if (!syncState.scriptUrl) return;
+        syncState.isSyncing = true;
+        updateDriveUI();
+        try {
+          // Use text/plain to avoid CORS preflight with Google Apps Script Web Apps
+          const res = await fetch(syncState.scriptUrl, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              pin: syncState.pin,
+              data: getSerializablePayload()
+            })
+          });
+          if (!res.ok) throw new Error('Apps Script 저장 요청에 실패했습니다.');
+          const result = await res.json();
+          if (!result || !result.ok) {
+            throw new Error((result && result.error) || '저장 중 오류가 발생했습니다.');
+          }
+          syncState.lastSyncTime = formatTimeNow();
+          if (!silent) showToast('Google Drive에 저장했습니다');
+        } catch (err) {
+          showToast(err.message || '드라이브 저장에 실패했습니다');
+        } finally {
+          syncState.isSyncing = false;
+          updateDriveUI();
+        }
+      }
+
+      async function loadFromAppsScript(isInitialConnect) {
+        if (!syncState.scriptUrl) return;
+        syncState.isSyncing = true;
+        updateDriveUI();
+        try {
+          const sep = syncState.scriptUrl.includes('?') ? '&' : '?';
+          const url = `${syncState.scriptUrl}${sep}pin=${encodeURIComponent(syncState.pin)}`;
+          const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+          if (!res.ok) throw new Error('Apps Script 응답을 받지 못했습니다.');
+          const result = await res.json();
+          if (!result || !result.ok) {
+            throw new Error((result && result.error) || '불러오기 중 오류가 발생했습니다.');
+          }
+          if (result.empty || !result.data) {
+            syncState.connected = true;
+            saveSyncConfig();
+            if (isInitialConnect) {
+              syncState.isSyncing = false;
+              await saveToAppsScript(false);
+              return;
+            }
+            showToast('드라이브에 저장된 데이터가 아직 없습니다');
+            return;
+          }
+          const parsed = result.data;
+          if (parsed && typeof parsed === 'object' && parsed.months) {
+            state.months = parsed.months;
+            if (parsed.viewMode === 'flat' || parsed.viewMode === 'grouped') {
+              state.viewMode = parsed.viewMode;
+            }
+            if (parsed.savings && typeof parsed.savings === 'object') {
+              state.savings.baseAmount = Number(parsed.savings.baseAmount) || 0;
+              state.savings.withdrawals = Array.isArray(parsed.savings.withdrawals)
+                ? parsed.savings.withdrawals
+                : [];
+            }
+            syncState.connected = true;
+            saveSyncConfig();
+            saveState(true);
+            syncState.lastSyncTime = formatTimeNow();
+            renderAll();
+            showToast('Google Drive 데이터를 불러왔습니다');
+          } else {
+            showToast('드라이브 파일 형식이 올바르지 않습니다');
+          }
+        } catch (err) {
+          if (isInitialConnect) {
+            syncState.connected = false;
+            saveSyncConfig();
+          }
+          showToast(err.message || '연결에 실패했습니다. URL과 PIN을 확인해주세요');
+        } finally {
+          syncState.isSyncing = false;
+          updateDriveUI();
+        }
+      }
+
+      function scheduleAppsScriptAutoSync() {
+        if (autoSyncTimer) clearTimeout(autoSyncTimer);
+        autoSyncTimer = setTimeout(() => {
+          saveToAppsScript(true);
+        }, 1500);
+      }
+
+      async function handleScriptConnect() {
+        const url = scriptUrlInput.value.trim();
+        const pin = scriptPinInput.value.trim();
+        if (!url || !url.startsWith('https://')) {
+          showToast('올바른 https:// Apps Script 웹 앱 URL을 입력해주세요');
+          scriptUrlInput.focus();
+          return;
+        }
+        syncState.scriptUrl = url;
+        syncState.pin = pin;
+        saveSyncConfig();
+        await loadFromAppsScript(true);
+      }
+
+      function handleScriptDisconnect() {
+        syncState.connected = false;
+        syncState.lastSyncTime = null;
+        if (autoSyncTimer) clearTimeout(autoSyncTimer);
+        saveSyncConfig();
+        updateDriveUI();
+        showToast('Apps Script 연결을 해제했습니다');
+      }
+
+      function copyCodeGsToClipboard() {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE)
+            .then(() => showToast('Code.gs 코드를 복사했습니다'))
+            .catch(() => fallbackCopyText(APPS_SCRIPT_TEMPLATE));
+        } else {
+          fallbackCopyText(APPS_SCRIPT_TEMPLATE);
+        }
+      }
+
+      function fallbackCopyText(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('Code.gs 코드를 복사했습니다');
+        } catch (e) {
+          showToast('복사에 실패했습니다. ZIP의 Code.gs 파일을 열어주세요');
+        }
+        ta.remove();
+      }
+
+      // ================= UI Rendering =================
+      function updateSummaryOnly() {
+        const data = getMonthData();
+        const stats = computeMonthStats(data);
+
+        totalExpenseDisplay.textContent = `${formatNumber(stats.totalExpense)}원`;
+        checkedCountBadge.textContent = `${stats.checkedCount}/${stats.totalCount}`;
+
+        if (stats.balance >= 0) {
+          balanceBox.className = 'bg-emerald-50/90 rounded-xl p-3.5 transition-colors';
+          balanceLabel.className = 'text-xs font-semibold text-emerald-700';
+          balanceLabel.textContent = '남은 잔액 (저축)';
+          balanceDisplay.className = 'text-lg sm:text-xl font-bold text-emerald-700 tabular-nums';
+          balanceDisplay.textContent = `${formatNumber(stats.balance)}원`;
+        } else {
+          balanceBox.className = 'bg-rose-50 rounded-xl p-3.5 transition-colors';
+          balanceLabel.className = 'text-xs font-semibold text-rose-600';
+          balanceLabel.textContent = '초과 금액 (적자)';
+          balanceDisplay.className = 'text-lg sm:text-xl font-bold text-rose-600 tabular-nums';
+          balanceDisplay.textContent = `-${formatNumber(Math.abs(stats.balance))}원`;
+        }
+
+        ratioText.textContent = `${stats.ratio.toFixed(1)}%`;
+        const barWidth = Math.min(Math.max(stats.ratio, 0), 100);
+        ratioBar.style.width = `${barWidth}%`;
+        if (stats.ratio > 100) {
+          ratioBar.className = 'h-full bg-rose-500 rounded-full transition-all duration-300';
+        } else if (stats.ratio >= 85) {
+          ratioBar.className = 'h-full bg-amber-500 rounded-full transition-all duration-300';
+        } else {
+          ratioBar.className = 'h-full bg-blue-600 rounded-full transition-all duration-300';
+        }
+
+        const allChecked = stats.totalCount > 0 && stats.checkedCount === stats.totalCount;
+        toggleAllBtn.textContent = allChecked ? '전체 해제' : '전체 선택';
+
+        if (state.viewMode === 'grouped') {
+          const groupTotals = {};
+          data.items.forEach(item => {
+            if (!groupTotals[item.account]) groupTotals[item.account] = 0;
+            if (item.checked) groupTotals[item.account] += Number(item.amount) || 0;
+          });
+          document.querySelectorAll('[data-group-subtotal]').forEach(el => {
+            const acc = el.getAttribute('data-group-subtotal');
+            el.textContent = `${formatNumber(groupTotals[acc] || 0)}원`;
+          });
+        }
+      }
+
+      function buildItemRowHtml(item, showAccountTag) {
+        const checkedAttr = item.checked ? 'checked' : '';
+        const dimClass = item.checked ? 'text-slate-900' : 'text-slate-400';
+        const amountDimClass = item.checked ? 'text-slate-900 bg-slate-50 border-slate-200' : 'text-slate-400 bg-slate-50/50 border-slate-100';
+        const noteHtml = item.note
+          ? `<span class="block text-[11px] text-slate-400 truncate mt-0.5">${escapeHtml(item.note)}</span>`
+          : '';
+        const accTagHtml = showAccountTag
+          ? `<span class="inline-block text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded mr-1.5 align-middle">${escapeHtml(item.account)}</span>`
+          : '';
+
+        return `
+          <div class="flex items-center justify-between gap-2 px-3.5 py-3 border-t border-slate-100 first:border-t-0 transition-colors hover:bg-slate-50/60" data-item-row="${escapeHtml(item.id)}">
+            <label class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+              <input type="checkbox" class="custom-check" data-action="toggle" data-id="${escapeHtml(item.id)}" ${checkedAttr} />
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-semibold truncate ${dimClass}" data-name-label="${escapeHtml(item.id)}">${accTagHtml}${escapeHtml(item.name)}</div>
+                ${noteHtml}
+              </div>
+            </label>
+            <div class="flex items-center gap-1 flex-shrink-0">
+              <input
+                type="text"
+                inputmode="numeric"
+                aria-label="${escapeHtml(item.name)} 금액"
+                data-action="amount"
+                data-id="${escapeHtml(item.id)}"
+                value="${formatNumber(item.amount)}"
+                class="amount-input w-24 sm:w-28 px-2 py-1.5 rounded-lg border text-right text-sm font-bold outline-none tabular-nums transition ${amountDimClass}"
+              />
+              <button
+                type="button"
+                aria-label="${escapeHtml(item.name)} 수정"
+                title="항목 수정"
+                data-action="edit"
+                data-id="${escapeHtml(item.id)}"
+                class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+              </button>
+              <button
+                type="button"
+                aria-label="${escapeHtml(item.name)} 삭제"
+                title="항목 삭제"
+                data-action="delete"
+                data-id="${escapeHtml(item.id)}"
+                class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:text-rose-500 hover:bg-rose-50 transition"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderList() {
+        const data = getMonthData();
+        if (data.items.length === 0) {
+          expenseListContainer.innerHTML = `
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-8 text-center">
+              <p class="text-sm font-semibold text-slate-500 mb-1">등록된 고정지출이 없습니다</p>
+              <p class="text-xs text-slate-400">상단의 '항목 추가' 버튼을 눌러 지출을 추가해보세요.</p>
+            </div>
+          `;
+          return;
+        }
+
+        if (state.viewMode === 'flat') {
+          const rowsHtml = data.items.map(item => buildItemRowHtml(item, true)).join('');
+          expenseListContainer.innerHTML = `
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+              ${rowsHtml}
+            </div>
+          `;
+        } else {
+          const groups = [];
+          const groupMap = new Map();
+          data.items.forEach(item => {
+            const acc = item.account || '기타';
+            if (!groupMap.has(acc)) {
+              const g = { account: acc, items: [] };
+              groupMap.set(acc, g);
+              groups.push(g);
+            }
+            groupMap.get(acc).items.push(item);
+          });
+
+          expenseListContainer.innerHTML = groups.map((group, idx) => {
+            const subtotal = group.items.reduce((sum, i) => sum + (i.checked ? (Number(i.amount) || 0) : 0), 0);
+            const rowsHtml = group.items.map(item => buildItemRowHtml(item, false)).join('');
+            return `
+              <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                <div class="flex items-center justify-between px-4 py-2.5 bg-slate-50/90 border-b border-slate-100">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-5 h-5 rounded-md bg-slate-200/80 text-slate-600 text-[11px] font-bold flex items-center justify-center flex-shrink-0 tabular-nums">${idx + 1}</span>
+                    <h2 class="text-xs font-bold text-slate-700 truncate">${escapeHtml(group.account)}</h2>
+                  </div>
+                  <span class="text-xs font-bold text-slate-600 tabular-nums flex-shrink-0" data-group-subtotal="${escapeHtml(group.account)}">${formatNumber(subtotal)}원</span>
+                </div>
+                <div>${rowsHtml}</div>
+              </section>
+            `;
+          }).join('');
+        }
+      }
+
+      function renderAccountSuggestions() {
+        const data = getMonthData();
+        const uniqueAccounts = Array.from(new Set(data.items.map(i => i.account).filter(Boolean)));
+        accountSuggestions.innerHTML = uniqueAccounts
+          .map(acc => `<option value="${escapeHtml(acc)}"></option>`)
+          .join('');
+      }
+
+      function updateSavingsSummaryOnly() {
+        const monthKeys = Object.keys(state.months);
+        const monthlySavingsSum = monthKeys.reduce((sum, key) => sum + computeMonthStats(state.months[key]).balance, 0);
+        const baseAmount = Number(state.savings.baseAmount) || 0;
+        const totalPool = baseAmount + monthlySavingsSum;
+        const totalWithdrawn = state.savings.withdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+        const remaining = totalPool - totalWithdrawn;
+        const usageRate = totalPool > 0 ? (totalWithdrawn / totalPool) * 100 : 0;
+
+        savingsMonthsCount.textContent = `(${monthKeys.length}개월)`;
+        accumulatedMonthlySavingsDisplay.textContent = `${monthlySavingsSum < 0 ? '-' : '+'}${formatNumber(Math.abs(monthlySavingsSum))}원`;
+        totalWithdrawnDisplay.textContent = `-${formatNumber(totalWithdrawn)}원`;
+        savingsUsageRateBadge.textContent = `사용률 ${usageRate.toFixed(1)}%`;
+
+        if (remaining >= 0) {
+          savingsRemainingDisplay.className = 'text-2xl sm:text-3xl font-extrabold text-emerald-600 tabular-nums tracking-tight';
+          savingsRemainingDisplay.textContent = `${formatNumber(remaining)}원`;
+        } else {
+          savingsRemainingDisplay.className = 'text-2xl sm:text-3xl font-extrabold text-rose-600 tabular-nums tracking-tight';
+          savingsRemainingDisplay.textContent = `-${formatNumber(Math.abs(remaining))}원`;
+        }
+      }
+
+      function renderSavingsView() {
+        baseSavingsInput.value = formatNumber(state.savings.baseAmount);
+        updateSavingsSummaryOnly();
+
+        const isAll = state.withdrawalFilter === 'all';
+        filterWithdrawAllBtn.className = isAll
+          ? 'px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white text-slate-900 shadow-sm transition'
+          : 'px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition';
+        filterWithdrawMonthBtn.className = !isAll
+          ? 'px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white text-slate-900 shadow-sm transition'
+          : 'px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition';
+        filterWithdrawMonthBtn.textContent = `${Number(state.currentMonth.split('-')[1])}월만`;
+
+        const filtered = state.savings.withdrawals
+          .filter(w => isAll || (w.date && w.date.startsWith(state.currentMonth)))
+          .slice()
+          .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+        const filteredSum = filtered.reduce((s, w) => s + (Number(w.amount) || 0), 0);
+        withdrawalFilterTotal.textContent = `${filtered.length}건 · ${formatNumber(filteredSum)}원`;
+
+        if (filtered.length === 0) {
+          withdrawalListContainer.innerHTML = `
+            <div class="p-8 text-center">
+              <p class="text-sm font-semibold text-slate-500 mb-1">기록된 저축 출금 내역이 없습니다</p>
+              <p class="text-xs text-slate-400">저축해둔 돈에서 빼서 쓸 때마다 위에서 바로 기록해보세요.</p>
+            </div>
+          `;
+          return;
+        }
+
+        withdrawalListContainer.innerHTML = filtered.map(w => `
+          <div class="px-4 py-3 flex items-center justify-between gap-2.5 hover:bg-slate-50/70 transition">
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(w.description)}</div>
+              <div class="text-[11px] text-slate-400 tabular-nums mt-0.5">${escapeHtml(w.date)}</div>
+            </div>
+            <div class="flex items-center gap-1 flex-shrink-0">
+              <span class="text-sm font-bold text-rose-600 tabular-nums mr-1">-${formatNumber(w.amount)}원</span>
+              <button
+                type="button"
+                aria-label="${escapeHtml(w.description)} 수정"
+                title="수정"
+                data-w-action="edit"
+                data-w-id="${escapeHtml(w.id)}"
+                class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+              </button>
+              <button
+                type="button"
+                aria-label="${escapeHtml(w.description)} 삭제"
+                title="삭제"
+                data-w-action="delete"
+                data-w-id="${escapeHtml(w.id)}"
+                class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:text-rose-500 hover:bg-rose-50 transition"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      function renderHistoryView() {
+        rangeButtons.forEach(btn => {
+          const isActive = btn.dataset.range === state.historyRange;
+          btn.className = isActive
+            ? 'history-range-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition'
+            : 'history-range-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+        });
+
+        const sortedKeys = Object.keys(state.months).sort();
+        let displayKeys = sortedKeys;
+        if (state.historyRange === '6') {
+          displayKeys = sortedKeys.slice(-6);
+        } else if (state.historyRange === '12') {
+          displayKeys = sortedKeys.slice(-12);
+        }
+
+        const records = displayKeys.map(key => ({
+          key,
+          ...computeMonthStats(state.months[key])
+        }));
+
+        const count = records.length;
+        historyCountLabel.textContent = `${count}개월 기록`;
+        historySingleMonthHint.classList.toggle('hidden', count > 1);
+
+        const sumIncome = records.reduce((s, r) => s + r.income, 0);
+        const sumExpense = records.reduce((s, r) => s + r.totalExpense, 0);
+        const sumBalance = records.reduce((s, r) => s + r.balance, 0);
+
+        avgIncomeDisplay.textContent = `${formatNumber(count > 0 ? Math.round(sumIncome / count) : 0)}원`;
+        avgExpenseDisplay.textContent = `${formatNumber(count > 0 ? Math.round(sumExpense / count) : 0)}원`;
+        totalSavingsDisplay.textContent = `${sumBalance < 0 ? '-' : ''}${formatNumber(Math.abs(sumBalance))}원`;
+        totalSavingsDisplay.className = sumBalance >= 0
+          ? 'text-sm sm:text-base font-bold text-emerald-600 tabular-nums'
+          : 'text-sm sm:text-base font-bold text-rose-600 tabular-nums';
+
+        if (typeof Chart !== 'undefined' && historyChartCanvas) {
+          if (historyChartInstance) {
+            historyChartInstance.destroy();
+          }
+          const labels = records.map(r => formatShortMonth(r.key));
+          const incomes = records.map(r => r.income);
+          const expenses = records.map(r => r.totalExpense);
+          const balances = records.map(r => r.balance);
+
+          historyChartInstance = new Chart(historyChartCanvas.getContext('2d'), {
+            data: {
+              labels,
+              datasets: [
+                {
+                  type: 'bar',
+                  label: '수입',
+                  data: incomes,
+                  backgroundColor: 'rgba(148, 163, 184, 0.35)',
+                  borderColor: 'rgba(100, 116, 139, 0.5)',
+                  borderWidth: 1,
+                  borderRadius: 6,
+                  maxBarThickness: 32,
+                  order: 2
+                },
+                {
+                  type: 'bar',
+                  label: '지출',
+                  data: expenses,
+                  backgroundColor: 'rgba(37, 99, 235, 0.85)',
+                  borderRadius: 6,
+                  maxBarThickness: 32,
+                  order: 2
+                },
+                {
+                  type: 'line',
+                  label: '남은 잔액(저축)',
+                  data: balances,
+                  borderColor: '#059669',
+                  backgroundColor: '#059669',
+                  borderWidth: 2.5,
+                  pointRadius: 4,
+                  pointHoverRadius: 6,
+                  tension: 0.25,
+                  order: 1
+                }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: 'index', intersect: false },
+              plugins: {
+                legend: {
+                  position: 'bottom',
+                  labels: { boxWidth: 12, usePointStyle: true, padding: 14, font: { size: 11, weight: '600' } }
+                },
+                tooltip: {
+                  callbacks: {
+                    label: function (ctx) {
+                      return ` ${ctx.dataset.label}: ${formatNumber(ctx.parsed.y || 0)}원`;
+                    }
+                  }
+                }
+              },
+              scales: {
+                x: { grid: { display: false }, ticks: { font: { size: 11, weight: '600' }, color: '#64748b' } },
+                y: {
+                  beginAtZero: true,
+                  grid: { color: '#f1f5f9' },
+                  ticks: { font: { size: 11 }, color: '#94a3b8', callback: val => formatCompactWon(val) }
+                }
+              }
+            }
+          });
+        }
+
+        const reversed = [...records].reverse();
+        historyListContainer.innerHTML = reversed.map(r => {
+          const isCurrent = r.key === state.currentMonth;
+          const balClass = r.balance >= 0 ? 'text-emerald-600' : 'text-rose-600';
+          const balSign = r.balance < 0 ? '-' : '+';
+          const badge = isCurrent
+            ? '<span class="ml-1.5 text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">현재</span>'
+            : '';
+          return `
+            <button type="button" data-jump-month="${escapeHtml(r.key)}" class="w-full px-4 py-3 text-left hover:bg-slate-50 transition flex items-center justify-between gap-2">
+              <div>
+                <div class="text-sm font-bold text-slate-900 flex items-center">${escapeHtml(formatMonthLabel(r.key))}${badge}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                  수입 ${formatNumber(r.income)}원 · 지출 ${formatNumber(r.totalExpense)}원 (${r.ratio.toFixed(1)}%)
+                </div>
+              </div>
+              <div class="text-right flex-shrink-0">
+                <div class="text-sm font-bold tabular-nums ${balClass}">${balSign}${formatNumber(Math.abs(r.balance))}원</div>
+                <div class="text-[10px] text-slate-400">잔액</div>
+              </div>
+            </button>
+          `;
+        }).join('');
+      }
+
+      function renderTabs() {
+        const isLedger = state.activeTab === 'ledger';
+        const isSavings = state.activeTab === 'savings';
+        const isHistory = state.activeTab === 'history';
+
+        ledgerView.classList.toggle('hidden', !isLedger);
+        savingsView.classList.toggle('hidden', !isSavings);
+        historyView.classList.toggle('hidden', !isHistory);
+
+        const activeCls = 'py-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm transition';
+        const inactiveCls = 'py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition';
+
+        tabLedgerBtn.className = isLedger ? activeCls : inactiveCls;
+        tabSavingsBtn.className = isSavings ? activeCls : inactiveCls;
+        tabHistoryBtn.className = isHistory ? activeCls : inactiveCls;
+
+        if (isSavings) renderSavingsView();
+        else if (isHistory) renderHistoryView();
+      }
+
+      function renderAll() {
+        const data = getMonthData();
+        monthLabelEl.textContent = formatMonthLabel(state.currentMonth);
+        incomeInput.value = formatNumber(data.income);
+
+        if (state.viewMode === 'grouped') {
+          viewGroupedBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition';
+          viewFlatBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+        } else {
+          viewFlatBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition';
+          viewGroupedBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+        }
+
+        renderList();
+        updateSummaryOnly();
+        renderAccountSuggestions();
+        renderTabs();
+        updateDriveUI();
+      }
+
+      // Event Listeners: Primary Tabs
+      tabLedgerBtn.addEventListener('click', () => { state.activeTab = 'ledger'; renderTabs(); });
+      tabSavingsBtn.addEventListener('click', () => { state.activeTab = 'savings'; renderTabs(); });
+      tabHistoryBtn.addEventListener('click', () => { state.activeTab = 'history'; renderTabs(); });
+
+      // Event Listeners: Apps Script Sync
+      scriptConnectBtn.addEventListener('click', handleScriptConnect);
+      scriptDisconnectBtn.addEventListener('click', handleScriptDisconnect);
+      driveSaveNowBtn.addEventListener('click', () => saveToAppsScript(false));
+      driveLoadNowBtn.addEventListener('click', () => loadFromAppsScript(false));
+      copyAppsScriptBtn.addEventListener('click', copyCodeGsToClipboard);
+      driveAutoSyncCheckbox.addEventListener('change', (e) => {
+        syncState.autoSync = e.target.checked;
+        saveSyncConfig();
+        showToast(syncState.autoSync ? '변경 시 자동 저장을 켰습니다' : '자동 저장을 껐습니다');
+      });
+
+      // Event Listeners: Savings Tab
+      baseSavingsInput.addEventListener('input', (e) => {
+        const val = parseNumber(e.target.value);
+        state.savings.baseAmount = val;
+        e.target.value = val > 0 ? formatNumber(val) : '';
+        saveState();
+        updateSavingsSummaryOnly();
+      });
+      baseSavingsInput.addEventListener('blur', (e) => {
+        e.target.value = formatNumber(state.savings.baseAmount);
+      });
+      withdrawAmountInput.addEventListener('input', (e) => {
+        const val = parseNumber(e.target.value);
+        e.target.value = val > 0 ? formatNumber(val) : '';
+      });
+      withdrawalForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const date = withdrawDateInput.value || getTodayDateString();
+        const description = withdrawDescInput.value.trim();
+        const amount = parseNumber(withdrawAmountInput.value);
+        if (!description || amount <= 0) {
+          showToast('사용 내용과 금액을 입력해주세요');
+          return;
+        }
+        state.savings.withdrawals.push({
+          id: 'w-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+          date,
+          description,
+          amount
+        });
+        saveState();
+        withdrawDescInput.value = '';
+        withdrawAmountInput.value = '';
+        renderSavingsView();
+        showToast(`저축 출금 ${formatNumber(amount)}원을 기록했습니다`);
+      });
+
+      filterWithdrawAllBtn.addEventListener('click', () => { state.withdrawalFilter = 'all'; renderSavingsView(); });
+      filterWithdrawMonthBtn.addEventListener('click', () => { state.withdrawalFilter = 'month'; renderSavingsView(); });
+
+      withdrawalListContainer.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('button[data-w-action="edit"]');
+        if (editBtn) {
+          const entry = state.savings.withdrawals.find(w => w.id === editBtn.dataset.wId);
+          if (entry) {
+            state.editingWithdrawalId = entry.id;
+            editWithdrawDateInput.value = entry.date || getTodayDateString();
+            editWithdrawDescInput.value = entry.description || '';
+            editWithdrawAmountInput.value = formatNumber(entry.amount);
+            editWithdrawModal.classList.remove('hidden');
+            editWithdrawModal.classList.add('flex');
+            editWithdrawDescInput.focus();
+          }
+          return;
+        }
+        const deleteBtn = e.target.closest('button[data-w-action="delete"]');
+        if (deleteBtn) {
+          const idx = state.savings.withdrawals.findIndex(w => w.id === deleteBtn.dataset.wId);
+          if (idx !== -1) {
+            const removed = state.savings.withdrawals.splice(idx, 1)[0];
+            saveState();
+            renderSavingsView();
+            showToast(`'${removed.description}' 출금 내역을 삭제했습니다`);
+          }
+        }
+      });
+
+      function closeEditWithdrawModal() {
+        editWithdrawModal.classList.add('hidden');
+        editWithdrawModal.classList.remove('flex');
+        state.editingWithdrawalId = null;
+        editWithdrawForm.reset();
+      }
+      closeEditWithdrawModalBtn.addEventListener('click', closeEditWithdrawModal);
+      cancelEditWithdrawBtn.addEventListener('click', closeEditWithdrawModal);
+      editWithdrawModal.addEventListener('click', (e) => { if (e.target === editWithdrawModal) closeEditWithdrawModal(); });
+      editWithdrawAmountInput.addEventListener('input', (e) => {
+        const val = parseNumber(e.target.value);
+        e.target.value = val > 0 ? formatNumber(val) : '';
+      });
+      editWithdrawForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!state.editingWithdrawalId) return;
+        const entry = state.savings.withdrawals.find(w => w.id === state.editingWithdrawalId);
+        if (!entry) return;
+        const date = editWithdrawDateInput.value || getTodayDateString();
+        const description = editWithdrawDescInput.value.trim();
+        const amount = parseNumber(editWithdrawAmountInput.value);
+        if (!description || amount <= 0) {
+          showToast('사용 내용과 금액을 입력해주세요');
+          return;
+        }
+        entry.date = date;
+        entry.description = description;
+        entry.amount = amount;
+        saveState();
+        closeEditWithdrawModal();
+        renderSavingsView();
+        showToast('저축 출금 내역을 수정했습니다');
+      });
+
+      // Event Listeners: History Tab
+      rangeButtons.forEach(btn => {
+        btn.addEventListener('click', () => { state.historyRange = btn.dataset.range; renderHistoryView(); });
+      });
+      addPrevMonthHistoryBtn.addEventListener('click', () => {
+        const sortedKeys = Object.keys(state.months).sort();
+        const earliest = sortedKeys.length > 0 ? sortedKeys[0] : state.currentMonth;
+        const targetPrev = shiftMonthKey(earliest, -1);
+        const sourceData = state.months[earliest] || cloneDefaultMonth();
+        state.months[targetPrev] = {
+          income: sourceData.income,
+          items: sourceData.items.map(i => ({ ...i }))
+        };
+        state.currentMonth = targetPrev;
+        state.activeTab = 'ledger';
+        saveState();
+        renderAll();
+        showToast(`${formatMonthLabel(targetPrev)} 기록을 생성했습니다. 금액을 수정해보세요`);
+      });
+      historyListContainer.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-jump-month]');
+        if (!btn) return;
+        state.currentMonth = btn.dataset.jumpMonth;
+        state.activeTab = 'ledger';
+        renderAll();
+      });
+
+      // Event Listeners: Month Nav & Income
+      prevMonthBtn.addEventListener('click', () => { state.currentMonth = shiftMonthKey(state.currentMonth, -1); saveState(); renderAll(); });
+      nextMonthBtn.addEventListener('click', () => { state.currentMonth = shiftMonthKey(state.currentMonth, 1); saveState(); renderAll(); });
+      copyPrevBtn.addEventListener('click', () => {
+        const prevKey = shiftMonthKey(state.currentMonth, -1);
+        const prevData = state.months[prevKey];
+        if (!prevData) {
+          showToast('지난달에 저장된 데이터가 없습니다');
+          return;
+        }
+        state.months[state.currentMonth] = {
+          income: prevData.income,
+          items: prevData.items.map(i => ({ ...i }))
+        };
+        saveState();
+        renderAll();
+        showToast(`${formatMonthLabel(prevKey)} 내역을 불러왔습니다`);
+      });
+
+      incomeInput.addEventListener('input', (e) => {
+        const val = parseNumber(e.target.value);
+        getMonthData().income = val;
+        e.target.value = val > 0 ? formatNumber(val) : '';
+        saveState();
+        updateSummaryOnly();
+      });
+      incomeInput.addEventListener('blur', (e) => {
+        e.target.value = formatNumber(getMonthData().income);
+      });
+
+      viewGroupedBtn.addEventListener('click', () => { if (state.viewMode !== 'grouped') { state.viewMode = 'grouped'; saveState(); renderAll(); } });
+      viewFlatBtn.addEventListener('click', () => { if (state.viewMode !== 'flat') { state.viewMode = 'flat'; saveState(); renderAll(); } });
+      toggleAllBtn.addEventListener('click', () => {
+        const data = getMonthData();
+        const allChecked = data.items.length > 0 && data.items.every(i => i.checked);
+        data.items.forEach(i => { i.checked = !allChecked; });
+        saveState();
+        renderAll();
+      });
+
+      // Delegated Expense List Listeners
+      expenseListContainer.addEventListener('change', (e) => {
+        const target = e.target;
+        if (target.dataset.action === 'toggle') {
+          const id = target.dataset.id;
+          const item = getMonthData().items.find(i => i.id === id);
+          if (!item) return;
+          item.checked = target.checked;
+          saveState();
+
+          const row = target.closest('[data-item-row]');
+          if (row) {
+            const nameEl = row.querySelector(`[data-name-label="${CSS.escape(id)}"]`);
+            const amountEl = row.querySelector('input[data-action="amount"]');
+            if (nameEl) {
+              nameEl.classList.toggle('text-slate-900', item.checked);
+              nameEl.classList.toggle('text-slate-400', !item.checked);
+            }
+            if (amountEl) {
+              amountEl.classList.toggle('text-slate-900', item.checked);
+              amountEl.classList.toggle('bg-slate-50', item.checked);
+              amountEl.classList.toggle('border-slate-200', item.checked);
+              amountEl.classList.toggle('text-slate-400', !item.checked);
+              amountEl.classList.toggle('bg-slate-50/50', !item.checked);
+              amountEl.classList.toggle('border-slate-100', !item.checked);
+            }
+          }
+          updateSummaryOnly();
+        }
+      });
+
+      expenseListContainer.addEventListener('input', (e) => {
+        const target = e.target;
+        if (target.dataset.action === 'amount') {
+          const id = target.dataset.id;
+          const item = getMonthData().items.find(i => i.id === id);
+          if (!item) return;
+          const val = parseNumber(target.value);
+          const wasZero = item.amount === 0;
+          item.amount = val;
+          target.value = val > 0 ? formatNumber(val) : '';
+
+          if (wasZero && val > 0 && !item.checked) {
+            item.checked = true;
+            const row = target.closest('[data-item-row]');
+            if (row) {
+              const cb = row.querySelector('input[data-action="toggle"]');
+              const nameEl = row.querySelector(`[data-name-label="${CSS.escape(id)}"]`);
+              if (cb) cb.checked = true;
+              if (nameEl) {
+                nameEl.classList.add('text-slate-900');
+                nameEl.classList.remove('text-slate-400');
+              }
+              target.classList.add('text-slate-900', 'bg-slate-50', 'border-slate-200');
+              target.classList.remove('text-slate-400', 'bg-slate-50/50', 'border-slate-100');
+            }
+          }
+          saveState();
+          updateSummaryOnly();
+        }
+      });
+
+      expenseListContainer.addEventListener('focusout', (e) => {
+        const target = e.target;
+        if (target.dataset.action === 'amount') {
+          const item = getMonthData().items.find(i => i.id === target.dataset.id);
+          if (item) target.value = formatNumber(item.amount);
+        }
+      });
+
+      expenseListContainer.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('button[data-action="edit"]');
+        if (editBtn) {
+          const item = getMonthData().items.find(i => i.id === editBtn.dataset.id);
+          if (item) openItemModal(item);
+          return;
+        }
+        const deleteBtn = e.target.closest('button[data-action="delete"]');
+        if (deleteBtn) {
+          const data = getMonthData();
+          const idx = data.items.findIndex(i => i.id === deleteBtn.dataset.id);
+          if (idx !== -1) {
+            const removed = data.items.splice(idx, 1)[0];
+            saveState();
+            renderAll();
+            showToast(`'${removed.name}' 항목을 삭제했습니다`);
+          }
+        }
+      });
+
+      // Add / Edit Item Modal
+      function openItemModal(itemToEdit) {
+        if (itemToEdit) {
+          state.editingItemId = itemToEdit.id;
+          itemModalTitle.textContent = '고정지출 항목 수정';
+          itemModalSubmitBtn.textContent = '저장하기';
+          newAccountInput.value = itemToEdit.account || '';
+          newNameInput.value = itemToEdit.name || '';
+          newAmountInput.value = formatNumber(itemToEdit.amount);
+          newNoteInput.value = itemToEdit.note || '';
+        } else {
+          state.editingItemId = null;
+          itemModalTitle.textContent = '고정지출 항목 추가';
+          itemModalSubmitBtn.textContent = '추가하기';
+          addItemForm.reset();
+        }
+        addModal.classList.remove('hidden');
+        addModal.classList.add('flex');
+        newNameInput.focus();
+      }
+
+      function closeAddModal() {
+        addModal.classList.add('hidden');
+        addModal.classList.remove('flex');
+        state.editingItemId = null;
+        addItemForm.reset();
+      }
+
+      openAddModalBtn.addEventListener('click', () => openItemModal(null));
+      closeAddModalBtn.addEventListener('click', closeAddModal);
+      cancelAddBtn.addEventListener('click', closeAddModal);
+      addModal.addEventListener('click', (e) => { if (e.target === addModal) closeAddModal(); });
+      newAmountInput.addEventListener('input', (e) => {
+        const val = parseNumber(e.target.value);
+        e.target.value = val > 0 ? formatNumber(val) : '';
+      });
+
+      addItemForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const account = newAccountInput.value.trim() || '기타';
+        const name = newNameInput.value.trim();
+        const amount = parseNumber(newAmountInput.value);
+        const note = newNoteInput.value.trim();
+        if (!name) return;
+
+        const data = getMonthData();
+        if (state.editingItemId) {
+          const item = data.items.find(i => i.id === state.editingItemId);
+          if (item) {
+            item.account = account;
+            item.name = name;
+            item.amount = amount;
+            item.note = note;
+            if (amount > 0 && !item.checked) item.checked = true;
+          }
+          saveState();
+          closeAddModal();
+          renderAll();
+          showToast(`'${name}' 항목을 수정했습니다`);
+        } else {
+          data.items.push({
+            id: 'item-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+            account,
+            name,
+            amount,
+            checked: amount > 0,
+            note
+          });
+          saveState();
+          closeAddModal();
+          renderAll();
+          showToast(`'${name}' 항목이 추가되었습니다`);
+        }
+      });
+
+      // Backup Modal
+      function openBackupModal() {
+        updateDriveUI();
+        backupModal.classList.remove('hidden');
+        backupModal.classList.add('flex');
+      }
+      function closeBackupModal() {
+        backupModal.classList.add('hidden');
+        backupModal.classList.remove('flex');
+      }
+
+      openBackupBtn.addEventListener('click', openBackupModal);
+      closeBackupModalBtn.addEventListener('click', closeBackupModal);
+      backupModal.addEventListener('click', (e) => { if (e.target === backupModal) closeBackupModal(); });
+
+      exportJsonBtn.addEventListener('click', () => {
+        const payload = JSON.stringify(getSerializablePayload(), null, 2);
+        const blob = new Blob([payload], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `월급날가계부_백업_${state.currentMonth}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        closeBackupModal();
+        showToast('백업 파일을 저장했습니다');
+      });
+
+      importJsonInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            if (!parsed || typeof parsed !== 'object' || !parsed.months) {
+              throw new Error('Invalid format');
+            }
+            state.months = parsed.months;
+            if (parsed.viewMode === 'flat' || parsed.viewMode === 'grouped') {
+              state.viewMode = parsed.viewMode;
+            }
+            if (parsed.savings && typeof parsed.savings === 'object') {
+              state.savings.baseAmount = Number(parsed.savings.baseAmount) || 0;
+              state.savings.withdrawals = Array.isArray(parsed.savings.withdrawals)
+                ? parsed.savings.withdrawals
+                : [];
+            }
+            saveState();
+            closeBackupModal();
+            renderAll();
+            showToast('백업 데이터를 복원했습니다');
+          } catch (err) {
+            showToast('올바른 백업 파일이 아닙니다');
+          }
+          importJsonInput.value = '';
+        };
+        reader.readAsText(file);
+      });
+
+      resetMonthBtn.addEventListener('click', () => {
+        state.months[state.currentMonth] = cloneDefaultMonth();
+        saveState();
+        closeBackupModal();
+        renderAll();
+        showToast('기본 고정지출 목록으로 초기화했습니다');
+      });
+
+      // Init
+      withdrawDateInput.value = getTodayDateString();
+      loadState();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

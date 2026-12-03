@@ -1,0 +1,17 @@
+{
+  "name": "월급날 초간단 가계부",
+  "short_name": "월급날 가계부",
+  "description": "월급날 고정지출 정산 및 저축 출금 관리 개인 가계부",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f8",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
