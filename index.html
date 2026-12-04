@@ -84,6 +84,9 @@
         <button id="copyPrevBtn" type="button" class="px-2.5 h-9 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:scale-95 transition">
           지난달 복사
         </button>
+        <button id="quickRefreshDriveBtn" type="button" aria-label="드라이브에서 최신 데이터 불러오기" title="최신 데이터 새로고침" class="hidden w-9 h-9 rounded-xl bg-white border border-slate-200 items-center justify-center text-slate-600 hover:bg-slate-50 active:scale-95 transition">
+          <svg id="quickRefreshIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        </button>
         <button id="openBackupBtn" type="button" aria-label="Google Drive 동기화 및 백업" class="px-2.5 h-9 rounded-xl bg-white border border-slate-200 flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:scale-95 transition">
           <span id="driveStatusDot" class="w-2 h-2 rounded-full bg-slate-300 flex-shrink-0"></span>
           <span>Drive</span>
@@ -475,7 +478,11 @@
           <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
         </label>
 
-        <div class="pt-1.5 border-t border-slate-100">
+        <div class="pt-1.5 border-t border-slate-100 space-y-2">
+          <button id="keepOnlyCurrentMonthBtn" type="button" class="w-full py-2.5 px-3.5 rounded-xl bg-amber-50 text-amber-700 text-xs font-bold hover:bg-amber-100 transition text-left flex items-center justify-between">
+            <span id="keepOnlyCurrentMonthLabel">현재 월만 남기고 다른 달 모두 삭제</span>
+            <span class="text-[11px] opacity-75">정리</span>
+          </button>
           <button id="resetMonthBtn" type="button" class="w-full py-2.5 px-3.5 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold hover:bg-rose-100 transition text-left flex items-center justify-between">
             <span>이번 달 기본 목록으로 초기화</span>
             <span class="text-[11px] opacity-75">되돌리기</span>
@@ -651,7 +658,8 @@ function doPost(e) {
         connected: Boolean(PRESET_APPS_SCRIPT_URL),
         autoSync: true,
         isSyncing: false,
-        lastSyncTime: null
+        lastSyncTime: null,
+        lastSyncMs: 0
       };
 
       let autoSyncTimer = null;
@@ -749,6 +757,8 @@ function doPost(e) {
       const copyPrevBtn = document.getElementById('copyPrevBtn');
       const openBackupBtn = document.getElementById('openBackupBtn');
       const driveStatusDot = document.getElementById('driveStatusDot');
+      const quickRefreshDriveBtn = document.getElementById('quickRefreshDriveBtn');
+      const quickRefreshIcon = document.getElementById('quickRefreshIcon');
 
       const tabLedgerBtn = document.getElementById('tabLedgerBtn');
       const tabSavingsBtn = document.getElementById('tabSavingsBtn');
@@ -837,6 +847,8 @@ function doPost(e) {
       const copyAppsScriptBtn = document.getElementById('copyAppsScriptBtn');
       const exportJsonBtn = document.getElementById('exportJsonBtn');
       const importJsonInput = document.getElementById('importJsonInput');
+      const keepOnlyCurrentMonthBtn = document.getElementById('keepOnlyCurrentMonthBtn');
+      const keepOnlyCurrentMonthLabel = document.getElementById('keepOnlyCurrentMonthLabel');
       const resetMonthBtn = document.getElementById('resetMonthBtn');
 
       const toastEl = document.getElementById('toast');
@@ -860,6 +872,9 @@ function doPost(e) {
         driveAutoSyncCheckbox.checked = syncState.autoSync;
 
         if (syncState.connected && syncState.scriptUrl) {
+          quickRefreshDriveBtn.classList.remove('hidden');
+          quickRefreshDriveBtn.classList.add('flex');
+          quickRefreshIcon.classList.toggle('animate-spin', syncState.isSyncing);
           driveStatusDot.className = syncState.isSyncing
             ? 'w-2 h-2 rounded-full bg-amber-400 animate-pulse flex-shrink-0'
             : 'w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0';
@@ -871,6 +886,9 @@ function doPost(e) {
             ? `Apps Script 연결됨 · 마지막 동기화 ${syncState.lastSyncTime}`
             : 'Apps Script가 연결되었습니다. 변경 사항이 Google Drive에 저장됩니다.';
         } else {
+          quickRefreshDriveBtn.classList.add('hidden');
+          quickRefreshDriveBtn.classList.remove('flex');
+          quickRefreshIcon.classList.remove('animate-spin');
           driveStatusDot.className = 'w-2 h-2 rounded-full bg-slate-300 flex-shrink-0';
           driveConnBadge.textContent = '미연결';
           driveConnBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600';
@@ -901,6 +919,7 @@ function doPost(e) {
             throw new Error((result && result.error) || '저장 중 오류가 발생했습니다.');
           }
           syncState.lastSyncTime = formatTimeNow();
+          syncState.lastSyncMs = Date.now();
           if (!silent) showToast('Google Drive에 저장했습니다');
         } catch (err) {
           showToast(err.message || '드라이브 저장에 실패했습니다');
@@ -910,14 +929,14 @@ function doPost(e) {
         }
       }
 
-      async function loadFromAppsScript(isInitialConnect) {
-        if (!syncState.scriptUrl) return;
+      async function loadFromAppsScript(isInitialConnect, silent) {
+        if (!syncState.scriptUrl || syncState.isSyncing) return;
         syncState.isSyncing = true;
         updateDriveUI();
         try {
           const sep = syncState.scriptUrl.includes('?') ? '&' : '?';
-          const url = `${syncState.scriptUrl}${sep}pin=${encodeURIComponent(syncState.pin)}`;
-          const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+          const url = `${syncState.scriptUrl}${sep}pin=${encodeURIComponent(syncState.pin)}&t=${Date.now()}`;
+          const res = await fetch(url, { method: 'GET', redirect: 'follow', cache: 'no-store' });
           if (!res.ok) throw new Error('Apps Script 응답을 받지 못했습니다.');
           const result = await res.json();
           if (!result || !result.ok) {
@@ -950,8 +969,9 @@ function doPost(e) {
             saveSyncConfig();
             saveState(true);
             syncState.lastSyncTime = formatTimeNow();
+            syncState.lastSyncMs = Date.now();
             renderAll();
-            showToast('Google Drive 데이터를 불러왔습니다');
+            if (!silent) showToast('Google Drive 최신 데이터를 불러왔습니다');
           } else {
             showToast('드라이브 파일 형식이 올바르지 않습니다');
           }
@@ -960,7 +980,7 @@ function doPost(e) {
             syncState.connected = false;
             saveSyncConfig();
           }
-          showToast(err.message || '연결에 실패했습니다. URL과 PIN을 확인해주세요');
+          if (!silent) showToast(err.message || '연결에 실패했습니다. URL과 PIN을 확인해주세요');
         } finally {
           syncState.isSyncing = false;
           updateDriveUI();
@@ -1393,19 +1413,25 @@ function doPost(e) {
           const badge = isCurrent
             ? '<span class="ml-1.5 text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">현재</span>'
             : '';
+          const deleteBtnHtml = Object.keys(state.months).length > 1
+            ? `<button type="button" data-delete-month="${escapeHtml(r.key)}" aria-label="${escapeHtml(formatMonthLabel(r.key))} 기록 삭제" title="이 달 기록 삭제" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-rose-500 hover:bg-rose-50 transition flex-shrink-0"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>`
+            : '';
           return `
-            <button type="button" data-jump-month="${escapeHtml(r.key)}" class="w-full px-4 py-3 text-left hover:bg-slate-50 transition flex items-center justify-between gap-2">
-              <div>
-                <div class="text-sm font-bold text-slate-900 flex items-center">${escapeHtml(formatMonthLabel(r.key))}${badge}</div>
-                <div class="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  수입 ${formatNumber(r.income)}원 · 지출 ${formatNumber(r.totalExpense)}원 (${r.ratio.toFixed(1)}%)
+            <div class="px-4 py-3 hover:bg-slate-50 transition flex items-center justify-between gap-2">
+              <button type="button" data-jump-month="${escapeHtml(r.key)}" class="flex-1 text-left flex items-center justify-between gap-2 min-w-0">
+                <div class="min-w-0">
+                  <div class="text-sm font-bold text-slate-900 flex items-center">${escapeHtml(formatMonthLabel(r.key))}${badge}</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5 tabular-nums truncate">
+                    수입 ${formatNumber(r.income)}원 · 지출 ${formatNumber(r.totalExpense)}원 (${r.ratio.toFixed(1)}%)
+                  </div>
                 </div>
-              </div>
-              <div class="text-right flex-shrink-0">
-                <div class="text-sm font-bold tabular-nums ${balClass}">${balSign}${formatNumber(Math.abs(r.balance))}원</div>
-                <div class="text-[10px] text-slate-400">잔액</div>
-              </div>
-            </button>
+                <div class="text-right flex-shrink-0">
+                  <div class="text-sm font-bold tabular-nums ${balClass}">${balSign}${formatNumber(Math.abs(r.balance))}원</div>
+                  <div class="text-[10px] text-slate-400">잔액</div>
+                </div>
+              </button>
+              ${deleteBtnHtml}
+            </div>
           `;
         }).join('');
       }
@@ -1588,6 +1614,24 @@ function doPost(e) {
         showToast(`${formatMonthLabel(targetPrev)} 기록을 생성했습니다. 금액을 수정해보세요`);
       });
       historyListContainer.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('button[data-delete-month]');
+        if (delBtn) {
+          const targetKey = delBtn.dataset.deleteMonth;
+          const allKeys = Object.keys(state.months).sort();
+          if (allKeys.length <= 1) {
+            showToast('최소 1개월의 기록은 남겨두어야 합니다');
+            return;
+          }
+          delete state.months[targetKey];
+          if (state.currentMonth === targetKey) {
+            const remaining = Object.keys(state.months).sort();
+            state.currentMonth = remaining[remaining.length - 1];
+          }
+          saveState();
+          renderAll();
+          showToast(`${formatMonthLabel(targetKey)} 기록을 삭제했습니다`);
+          return;
+        }
         const btn = e.target.closest('button[data-jump-month]');
         if (!btn) return;
         state.currentMonth = btn.dataset.jumpMonth;
@@ -1802,6 +1846,7 @@ function doPost(e) {
 
       // Backup Modal
       function openBackupModal() {
+        keepOnlyCurrentMonthLabel.textContent = `${formatMonthLabel(state.currentMonth)}만 남기고 다른 달 모두 삭제`;
         updateDriveUI();
         backupModal.classList.remove('hidden');
         backupModal.classList.add('flex');
@@ -1862,6 +1907,21 @@ function doPost(e) {
         reader.readAsText(file);
       });
 
+      keepOnlyCurrentMonthBtn.addEventListener('click', () => {
+        const currentKey = state.currentMonth;
+        const currentData = getMonthData(currentKey);
+        const removedCount = Object.keys(state.months).length - 1;
+        state.months = { [currentKey]: currentData };
+        saveState();
+        closeBackupModal();
+        renderAll();
+        if (removedCount > 0) {
+          showToast(`${formatMonthLabel(currentKey)}만 남기고 ${removedCount}개 달 기록을 삭제했습니다`);
+        } else {
+          showToast(`현재 ${formatMonthLabel(currentKey)} 기록만 남아있습니다`);
+        }
+      });
+
       resetMonthBtn.addEventListener('click', () => {
         state.months[state.currentMonth] = cloneDefaultMonth();
         saveState();
@@ -1870,10 +1930,23 @@ function doPost(e) {
         showToast('기본 고정지출 목록으로 초기화했습니다');
       });
 
-      // Init
+      quickRefreshDriveBtn.addEventListener('click', () => loadFromAppsScript(false, false));
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && syncState.connected && syncState.scriptUrl && !autoSyncTimer) {
+          if (Date.now() - syncState.lastSyncMs > 5000) {
+            loadFromAppsScript(false, true);
+          }
+        }
+      });
+
+      // Init: load local cache first for instant paint, then auto-pull latest from Google Drive
       withdrawDateInput.value = getTodayDateString();
       loadState();
       renderAll();
+      if (syncState.connected && syncState.scriptUrl) {
+        loadFromAppsScript(false, false);
+      }
     })();
   </script>
 </body>
